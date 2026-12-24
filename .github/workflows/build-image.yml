@@ -1,0 +1,70 @@
+name: Build and push docker image
+
+permissions:
+  contents: read
+  packages: write
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: Git ref to build
+        required: true
+        type: string
+      tag:
+        description: Version tag to publish
+        required: true
+        type: string
+    secrets:
+      GARMIN_USERNAME:
+        required: true
+      GARMIN_PASSWORD:
+        required: true
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository }}
+
+jobs:
+  build-and-push-image:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+
+      - name: Build image metadata
+        id: meta
+        run: |
+          image="${REGISTRY}/${IMAGE_NAME}"
+          revision=$(git rev-parse HEAD)
+          {
+            echo "tags<<EOF"
+            echo "${image}:${{ inputs.tag }}"
+            echo "${image}:latest"
+            echo "EOF"
+            echo "labels<<EOF"
+            echo "org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}"
+            echo "org.opencontainers.image.version=${{ inputs.tag }}"
+            echo "org.opencontainers.image.revision=${revision}"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Log in to the container registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Build and push Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          secrets: |
+            garmin_username=${{ secrets.GARMIN_USERNAME }}
+            garmin_password=${{ secrets.GARMIN_PASSWORD }}

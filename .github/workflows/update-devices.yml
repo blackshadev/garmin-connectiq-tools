@@ -9,50 +9,43 @@ on:
     - cron: "0 3 * * 1"
   workflow_dispatch:
 
-env:
-  REGISTRY: ghcr.io
-  IMAGE_NAME: ${{ github.repository }}
-
 jobs:
-  build-and-push-image:
+  prepare-release:
     runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
+      skip: ${{ steps.release.outputs.skip }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - name: Checkout latest release tag
+      - name: Select latest release tag
         id: release
         run: |
-          tag=$(git tag --list --sort=-v:refname | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1)
-          echo "Checking out $tag"
+          tag=$(git tag --list --sort=-v:refname | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sed -n '1p' || true)
+          if [ -z "$tag" ]; then
+            echo "No release tag found" >&2
+            exit 1
+          fi
           git checkout "tags/$tag"
+          if grep -q 'id=garmin_username' Dockerfile; then
+            skip=false
+          else
+            skip=true
+            echo "Latest release tag $tag does not download devices during build; skipping."
+          fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "skip=$skip" >> "$GITHUB_OUTPUT"
 
-      - name: Log in to the container registry
-        uses: docker/login-action@v3
-        with:
-          registry: ${{ env.REGISTRY }}
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Extract metadata
-        id: meta
-        uses: docker/metadata-action@v5
-        with:
-          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
-          tags: |
-            type=raw,value=${{ steps.release.outputs.tag }}
-            type=raw,value=latest
-
-      - name: Build and push Docker image
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          secrets: |
-            garmin_username=${{ secrets.GARMIN_USERNAME }}
-            garmin_password=${{ secrets.GARMIN_PASSWORD }}
+  build-and-push-image:
+    needs: prepare-release
+    if: needs.prepare-release.outputs.skip == 'false'
+    uses: ./.github/workflows/build-image.yml
+    with:
+      ref: refs/tags/${{ needs.prepare-release.outputs.tag }}
+      tag: ${{ needs.prepare-release.outputs.tag }}
+    secrets:
+      GARMIN_USERNAME: ${{ secrets.GARMIN_USERNAME }}
+      GARMIN_PASSWORD: ${{ secrets.GARMIN_PASSWORD }}
