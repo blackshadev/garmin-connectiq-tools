@@ -9,7 +9,7 @@ RUN apk -U --no-cache add \
     unzip \
     tar
 
-ENV CONNECT_IQ_VERSION=9.3.0
+ENV CONNECT_IQ_VERSION=9.3.1
 ENV CONNECT_IQ_HOME=/connectiq
 
 # Download SDK
