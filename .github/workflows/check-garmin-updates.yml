@@ -36,18 +36,19 @@ jobs:
       - name: Check for Garmin SDK update
         id: sdk
         run: |
-          is_newer() {
+          # Returns 0 if version $2 is newer than version $1.
+          is_version_greater() {
             [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -n 1)" = "$2" ]
           }
           current=$(sed -n 's/^ENV CONNECT_IQ_VERSION=//p' Dockerfile)
           latest=$(curl -fsSL https://developer.garmin.com/downloads/connect-iq/sdks/sdks.json | jq -r '.[].version' | sort -V | tail -n 1)
           update=false
-          if [ -n "$latest" ] && is_newer "$current" "$latest"; then
+          if [ -n "$latest" ] && is_version_greater "$current" "$latest"; then
             if git rev-parse -q --verify "refs/tags/${latest}" >/dev/null 2>&1; then
-              echo "Tag ${latest} already exists; skipping SDK update."
-            else
-              update=true
+              echo "Tag ${latest} already exists but Dockerfile CONNECT_IQ_VERSION is ${current}; resolve manually." >&2
+              exit 1
             fi
+            update=true
           fi
           {
             echo "current=$current"
@@ -70,17 +71,17 @@ jobs:
         env:
           GARMIN_USERNAME: ${{ secrets.GARMIN_USERNAME }}
           GARMIN_PASSWORD: ${{ secrets.GARMIN_PASSWORD }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           baseline_tag=$(git tag --list --sort=-v:refname | grep -E '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9]+)?$' | sed -n '1p' || true)
           if [ -z "$baseline_tag" ]; then
             echo "No release tag found" >&2
             exit 1
           fi
-          docker login "$REGISTRY" -u "$GITHUB_ACTOR" --password-stdin <<< "${{ github.token }}"
+          docker login "$REGISTRY" -u "$GITHUB_ACTOR" --password-stdin <<< "$GH_TOKEN"
           if ! docker pull "${REGISTRY}/${IMAGE_NAME}:${baseline_tag}"; then
-            echo "Newest release tag ${baseline_tag} has no published image yet; skipping device check."
-            echo "update=false" >> "$GITHUB_OUTPUT"
-            exit 0
+            echo "Newest release tag ${baseline_tag} has no published image; cannot check for new devices." >&2
+            exit 1
           fi
           docker run --rm --entrypoint /bin/sh "${REGISTRY}/${IMAGE_NAME}:${baseline_tag}" -c 'ls -1 /root/.Garmin/ConnectIQ/Devices' | sort > /tmp/current-devices.txt
 
@@ -92,6 +93,7 @@ jobs:
           connect-iq-sdk-manager device list --download-all | tail -n +2 | cut -f1 | sed 's/[[:space:]]*$//' | sort -u > /tmp/available-devices.txt
 
           new_devices=$(comm -13 /tmp/current-devices.txt /tmp/available-devices.txt)
+          echo "base_version=${baseline_tag%-*}" >> "$GITHUB_OUTPUT"
           echo "New devices:"
           if [ -n "$new_devices" ]; then
             printf '%s\n' "$new_devices"
@@ -106,7 +108,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           SDK_UPDATE: ${{ steps.sdk.outputs.update }}
-          CURRENT_VERSION: ${{ steps.sdk.outputs.current }}
+          BASE_VERSION: ${{ steps.devices.outputs.base_version }}
           LATEST_VERSION: ${{ steps.sdk.outputs.latest }}
         run: |
           if [ "$SDK_UPDATE" = "true" ]; then
@@ -117,12 +119,12 @@ jobs:
             git fetch --tags --force origin
             max=0
             while IFS= read -r existing; do
-              suffix="${existing#"${CURRENT_VERSION}-"}"
+              suffix="${existing#"${BASE_VERSION}-"}"
               if [[ "$suffix" =~ ^[0-9]+$ ]] && [ "$suffix" -gt "$max" ]; then
                 max=$suffix
               fi
-            done < <(git tag --list "${CURRENT_VERSION}-*")
-            tag="${CURRENT_VERSION}-$((max + 1))"
+            done < <(git tag --list "${BASE_VERSION}-*")
+            tag="${BASE_VERSION}-$((max + 1))"
             message="Garmin devices update ${tag}"
           fi
           git tag -a "$tag" -m "$message"
