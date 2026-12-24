@@ -20,7 +20,22 @@ This docker image contain all tools for interacting with the Garmin ConnectIQ to
 
 ### Devices
 
-Ensure you have installed all devices locally and run `./update_devices.sh` , it will archive all locally installed devices into the repository. There doesn't seems to be a way to download the devices without running garmin's sdk-manager, which is a GUI app. If you have the solution to this problem, hit me up
+Devices are downloaded during the Docker image build with [connect-iq-sdk-manager](https://github.com/lindell/connect-iq-sdk-manager-cli/tree/master), so no device files are stored in this repository.
+
+Building the image requires Garmin account credentials (the build accepts the ConnectIQ SDK agreement and logs in to download the devices), passed as BuildKit secrets:
+
+```sh
+export GARMIN_USERNAME=...
+export GARMIN_PASSWORD=...
+DOCKER_BUILDKIT=1 docker build \
+  --secret id=garmin_username,env=GARMIN_USERNAME \
+  --secret id=garmin_password,env=GARMIN_PASSWORD \
+  -t garmin-connectiq-tools .
+```
+
+The build downloads all available devices with `connect-iq-sdk-manager device download --download-all`.
+
+The publish workflow passes the `GARMIN_USERNAME` and `GARMIN_PASSWORD` GitHub Actions secrets to the build, so publishing a new tag updates the image with the latest devices. A scheduled workflow also rebuilds the latest released image weekly to pick up newly released devices.
 
 ### SDK version
 
