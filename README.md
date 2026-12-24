@@ -35,7 +35,12 @@ DOCKER_BUILDKIT=1 docker build \
 
 The build downloads all available devices with `connect-iq-sdk-manager device download --download-all`.
 
-The publish workflow passes the `GARMIN_USERNAME` and `GARMIN_PASSWORD` GitHub Actions secrets to the build, so publishing a new tag updates the image with the latest devices. A scheduled workflow also rebuilds the latest released image weekly to pick up newly released devices.
+The publish workflow passes the `GARMIN_USERNAME` and `GARMIN_PASSWORD` GitHub Actions secrets to the build, so publishing a new tag updates the image with the latest devices. A scheduled workflow checks weekly for a new Garmin SDK or newly released devices:
+- A new SDK bumps `CONNECT_IQ_VERSION` in the `Dockerfile`, commits the change, and creates an `X.Y.Z` tag.
+- New devices without a new SDK create the next `X.Y.Z-1`, `X.Y.Z-2`, etc. tag. If a new SDK is found, the device check is skipped until the next run.
+- Devices are compared against the image for the newest release tag, not a mutable `latest` image.
+
+The workflow then triggers the publish workflow for the new tag.
 
 ### SDK version
 
