@@ -25,7 +25,7 @@ RUN apk -U --no-cache add \
 
 ARG CONNECT_IQ_SDK_MANAGER_VERSION=v0.8.4
 
-RUN curl -fsSL https://raw.githubusercontent.com/lindell/connect-iq-sdk-manager-cli/v0.8.4/install.sh -o /tmp/install.sh \
+RUN curl -fsSL "https://raw.githubusercontent.com/lindell/connect-iq-sdk-manager-cli/${CONNECT_IQ_SDK_MANAGER_VERSION}/install.sh" -o /tmp/install.sh \
     && sh /tmp/install.sh "${CONNECT_IQ_SDK_MANAGER_VERSION}" \
     && rm /tmp/install.sh
 
