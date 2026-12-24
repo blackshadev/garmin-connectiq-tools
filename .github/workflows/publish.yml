@@ -19,8 +19,6 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-        with:
-          lfs: "true"
 
       - name: Log in to the container registry
         uses: docker/login-action@v3
@@ -42,6 +40,9 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          secrets: |
+            garmin_username=${{ secrets.GARMIN_USERNAME }}
+            garmin_password=${{ secrets.GARMIN_PASSWORD }}
 
       - name: Update builder repo
         uses: peter-evans/repository-dispatch@v4
