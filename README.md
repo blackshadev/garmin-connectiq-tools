@@ -22,7 +22,7 @@ This docker image contain all tools for interacting with the Garmin ConnectIQ to
 
 Devices are downloaded during the Docker image build with [connect-iq-sdk-manager](https://github.com/lindell/connect-iq-sdk-manager-cli/tree/master), so no device files are stored in this repository.
 
-Building the image requires Garmin credentials (for an account that has accepted the ConnectIQ SDK agreement), passed as BuildKit secrets:
+Building the image requires Garmin account credentials (the build accepts the ConnectIQ SDK agreement and logs in to download the devices), passed as BuildKit secrets:
 
 ```sh
 export GARMIN_USERNAME=...
