@@ -19,10 +19,16 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
-      - name: Read SDK version from Dockerfile
-        id: sdk
-        run: echo "version=$(sed -n 's/^ENV CONNECT_IQ_VERSION=//p' Dockerfile)" >> "$GITHUB_OUTPUT"
+      - name: Checkout latest release tag
+        id: release
+        run: |
+          tag=$(git tag --list --sort=-v:refname | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1)
+          echo "Checking out $tag"
+          git checkout "tags/$tag"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
 
       - name: Log in to the container registry
         uses: docker/login-action@v3
@@ -37,7 +43,7 @@ jobs:
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
           tags: |
-            type=raw,value=${{ steps.sdk.outputs.version }}
+            type=raw,value=${{ steps.release.outputs.tag }}
             type=raw,value=latest
 
       - name: Build and push Docker image
