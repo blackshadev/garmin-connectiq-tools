@@ -1,0 +1,110 @@
+name: Check for Garmin SDK and device updates
+
+permissions:
+  contents: write
+  actions: write
+  packages: read
+
+on:
+  schedule:
+    - cron: "0 3 * * 1"
+  workflow_dispatch:
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository }}
+
+jobs:
+  check-for-updates:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Configure git
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - name: Check for Garmin SDK update
+        id: sdk
+        run: |
+          current=$(sed -n 's/^ENV CONNECT_IQ_VERSION=//p' Dockerfile)
+          latest=$(curl -fsSL https://developer.garmin.com/downloads/connect-iq/sdks/sdks.json | jq -r '.[].version' | sort -V | tail -n 1)
+          update=false
+          if [ -n "$latest" ] && [ "$latest" != "$current" ] && [ "$(printf '%s\n%s\n' "$current" "$latest" | sort -V | tail -n 1)" = "$latest" ]; then
+            update=true
+          fi
+          echo "current=$current"
+          echo "latest=$latest"
+          echo "update=$update"
+          {
+            echo "current=$current"
+            echo "latest=$latest"
+            echo "update=$update"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Update SDK version and commit
+        if: steps.sdk.outputs.update == 'true'
+        env:
+          SDK_VERSION: ${{ steps.sdk.outputs.latest }}
+        run: |
+          sed -i "s/^ENV CONNECT_IQ_VERSION=.*/ENV CONNECT_IQ_VERSION=${SDK_VERSION}/" Dockerfile
+          git add Dockerfile
+          git commit -m "Bump Garmin SDK to ${SDK_VERSION}"
+
+      - name: Check for new Garmin devices
+        id: devices
+        if: steps.sdk.outputs.update != 'true'
+        env:
+          GARMIN_USERNAME: ${{ secrets.GARMIN_USERNAME }}
+          GARMIN_PASSWORD: ${{ secrets.GARMIN_PASSWORD }}
+        run: |
+          docker login "$REGISTRY" -u "$GITHUB_ACTOR" --password-stdin <<< "${{ github.token }}"
+          docker pull "${REGISTRY}/${IMAGE_NAME}:latest"
+          docker run --rm "${REGISTRY}/${IMAGE_NAME}:latest" -c 'ls -1 /root/.Garmin/ConnectIQ/Devices' | sort > /tmp/current-devices.txt
+          curl -fsSL https://raw.githubusercontent.com/lindell/connect-iq-sdk-manager-cli/v0.8.4/install.sh -o /tmp/install.sh
+          sh /tmp/install.sh v0.8.4
+          connect-iq-sdk-manager agreement accept
+          connect-iq-sdk-manager login > /dev/null
+          connect-iq-sdk-manager device list --download-all | tail -n +2 | cut -f1 | sed 's/[[:space:]]*$//' | sort -u > /tmp/available-devices.txt
+          new_devices=$(comm -13 /tmp/current-devices.txt /tmp/available-devices.txt)
+          echo "New devices:"
+          if [ -n "$new_devices" ]; then
+            printf '%s\n' "$new_devices"
+            echo "update=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "None"
+            echo "update=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Create and push release tag
+        if: steps.sdk.outputs.update == 'true' || steps.devices.outputs.update == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SDK_UPDATE: ${{ steps.sdk.outputs.update }}
+          CURRENT_VERSION: ${{ steps.sdk.outputs.current }}
+          LATEST_VERSION: ${{ steps.sdk.outputs.latest }}
+        run: |
+          if [ "$SDK_UPDATE" = "true" ]; then
+            tag="$LATEST_VERSION"
+            message="Garmin SDK ${tag}"
+            git push origin HEAD:main
+          else
+            git fetch --tags --force origin
+            max=0
+            while IFS= read -r existing; do
+              suffix="${existing#"${CURRENT_VERSION}-"}"
+              if [[ "$suffix" =~ ^[0-9]+$ ]] && [ "$suffix" -gt "$max" ]; then
+                max=$suffix
+              fi
+            done < <(git tag --list "${CURRENT_VERSION}-*")
+            tag="${CURRENT_VERSION}-$((max + 1))"
+            message="Garmin devices update ${tag}"
+          fi
+          git tag -a "$tag" -m "$message"
+          git push origin "refs/tags/${tag}"
+          gh workflow run publish.yml --ref "$tag"
