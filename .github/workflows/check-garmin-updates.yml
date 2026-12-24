@@ -80,8 +80,10 @@ jobs:
           fi
           docker login "$REGISTRY" -u "$GITHUB_ACTOR" --password-stdin <<< "$GH_TOKEN"
           if ! docker pull "${REGISTRY}/${IMAGE_NAME}:${baseline_tag}"; then
-            echo "Newest release tag ${baseline_tag} has no published image; cannot check for new devices." >&2
-            exit 1
+            echo "Newest release tag ${baseline_tag} has no published image; dispatching publish for it."
+            gh workflow run publish.yml --ref "$baseline_tag"
+            echo "update=false" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
           docker run --rm --entrypoint /bin/sh "${REGISTRY}/${IMAGE_NAME}:${baseline_tag}" -c 'ls -1 /root/.Garmin/ConnectIQ/Devices' | sort > /tmp/current-devices.txt
 
@@ -111,12 +113,11 @@ jobs:
           BASE_VERSION: ${{ steps.devices.outputs.base_version }}
           LATEST_VERSION: ${{ steps.sdk.outputs.latest }}
         run: |
+          git fetch --tags --force origin
           if [ "$SDK_UPDATE" = "true" ]; then
             tag="$LATEST_VERSION"
             message="Garmin SDK ${tag}"
-            git push origin HEAD:main
           else
-            git fetch --tags --force origin
             max=0
             while IFS= read -r existing; do
               suffix="${existing#"${BASE_VERSION}-"}"
@@ -128,6 +129,10 @@ jobs:
             message="Garmin devices update ${tag}"
           fi
           git tag -a "$tag" -m "$message"
-          git push origin "refs/tags/${tag}"
+          if [ "$SDK_UPDATE" = "true" ]; then
+            git push --atomic origin HEAD:main "refs/tags/${tag}"
+          else
+            git push origin "refs/tags/${tag}"
+          fi
           # Tag pushes made with GITHUB_TOKEN do not trigger push workflows, so dispatch explicitly.
           gh workflow run publish.yml --ref "$tag"
