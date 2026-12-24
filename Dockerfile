@@ -25,7 +25,7 @@ RUN apk -U --no-cache add \
 
 ARG CONNECT_IQ_SDK_MANAGER_VERSION=v0.8.4
 
-RUN curl -fsSL https://raw.githubusercontent.com/lindell/connect-iq-sdk-manager-cli/master/install.sh -o /tmp/install.sh \
+RUN curl -fsSL https://raw.githubusercontent.com/lindell/connect-iq-sdk-manager-cli/v0.8.4/install.sh -o /tmp/install.sh \
     && sh /tmp/install.sh "${CONNECT_IQ_SDK_MANAGER_VERSION}" \
     && rm /tmp/install.sh
 
@@ -42,7 +42,6 @@ ENV PATH=${PATH}:${CONNECT_IQ_HOME}/bin
 
 COPY --from=installer_sdk /connectiq ${CONNECT_IQ_HOME}
 
-RUN mkdir -p /root/.Garmin/ConnectIQ/Devices
 COPY --from=installer_devices /root/.Garmin/ConnectIQ/Devices /root/.Garmin/ConnectIQ/Devices
 
 RUN apk -U --no-cache add \
